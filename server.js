@@ -216,10 +216,12 @@ setInterval(() => broadcast('ping', {}), 25000);
 // ---------- 설정 (휴대폰 알림·접속) ----------
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const newTopic = () => 'animal-co-' + crypto.randomBytes(9).toString('hex');
+const mobile=require('./mobile');
+const pairing=mobile.pairing();
 const newToken = () => crypto.randomBytes(24).toString('base64url');
 let settings = {
   ntfy: { enabled: false, includeSummary: false, topic: '', server: 'https://ntfy.sh' },
-  phone: { enabled: false, token: '' },
+  phone: { enabled: false, token: '', mode: 'tailscale' },
 };
 try {
   const s = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
@@ -233,13 +235,9 @@ function saveSettings() {
 saveSettings();
 
 // 휴대폰 알림: ntfy(무료 푸시 서비스)로 보낸다. 켰을 때만.
-async function sendPhone(title, message, tags = [], force = false) {
+async function sendPhone(name, failed, seconds, force = false) {
   if (!settings.ntfy.enabled && !force) return false;
-  const body = { topic: settings.ntfy.topic, title, message, tags };
-  if (settings.phone.enabled) {
-    const a = lanAddresses()[0];
-    if (a) body.click = `http://${a.address}:${LAN_PORT}/`; // 접속 열쇠는 넣지 않는다
-  }
+  const body = { topic: settings.ntfy.topic, ...mobile.notification(name,failed,seconds) };
   try {
     const r = await fetch(settings.ntfy.server, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -587,7 +585,7 @@ function parseCookies(header) {
   const out = {};
   for (const part of String(header || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
   }
   return out;
 }
@@ -645,12 +643,14 @@ async function handle(req, res, remote) {
   try { p = decodeURIComponent(u.pathname); } catch { res.writeHead(400); return res.end('bad request'); }
 
   if (remote) {
+    res.setHeader('Referrer-Policy','no-referrer');
     if (!settings.phone.enabled) return sendHtml(res, 403, '휴대폰 접속이 꺼져 있어요.<br>PC의 동물의 숲 컴퍼니에서 켜 주세요.');
     const k = u.searchParams.get('k');
-    if (k && tokenOk(k)) {
+    if(req.headers.host!==lanHost+':'+LAN_PORT) return sendHtml(res,403,'주소를 확인하세요.');
+    if (req.method==='GET' && p==='/' && k && pairing.consume(k)) {
       res.writeHead(302, {
         'Set-Cookie': `fo_k=${encodeURIComponent(settings.phone.token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000`,
-        Location: '/', 'Cache-Control': 'no-store',
+        Location: '/', 'Cache-Control': 'no-store','Referrer-Policy':'no-referrer',
       });
       return res.end();
     }
@@ -785,8 +785,8 @@ async function handle(req, res, remote) {
         pushTask(t);startNext(id);return sendJson(res,200,{ok:true});
       }
       if (m[2] === 'send') {
-        const text = String(body.text || '').trim();
-        if (!text) return sendJson(res, 400, { error: 'empty' });
+        const text = String(body.text || '');
+        if (!text.trim()) return sendJson(res, 400, { error: 'empty' });
         // 첨부: 이미 올린 파일 이름만 받는다(첨부 폴더 밖은 안 됨)
         const attachments = (Array.isArray(body.attachments) ? body.attachments : []).slice(0, 20).map(f => safeName(f && f.name))
           .filter(n => fs.existsSync(path.join(attachDir(id), n)))
@@ -858,7 +858,7 @@ async function handle(req, res, remote) {
       if (remote) return pcOnly();
       const body = await readBody(req);
       if (typeof body.enabled === 'boolean') settings.ntfy.enabled = body.enabled;
-      if (typeof body.includeSummary === 'boolean') settings.ntfy.includeSummary = body.includeSummary;
+      settings.ntfy.includeSummary = false;
       if (body.regenerate) settings.ntfy.topic = newTopic();
       saveSettings();
       return sendJson(res, 200, publicSettings());
@@ -866,13 +866,20 @@ async function handle(req, res, remote) {
     if (p === '/api/ntfy/test' && req.method === 'POST') {
       if (remote) return pcOnly();
       await readBody(req).catch(() => ({}));
-      const ok = await sendPhone('동물의 숲 컴퍼니', '휴대폰 알림이 잘 와요! 일이 끝나면 이렇게 알려 드릴게요.', ['deciduous_tree'], true);
+      const ok = await sendPhone('도토리 (테스트)',false,0,true);
       return sendJson(res, ok ? 200 : 502, { ok });
     }
     if (p === '/api/settings/phone' && req.method === 'POST') {
       if (remote) return pcOnly();
       const body = await readBody(req);
-      if (body.regenerate) { settings.phone.token = newToken(); dropRemoteClients(); }
+      if(body.mode!==undefined && !['tailscale','lan'].includes(body.mode))
+        return sendJson(res,400,{error:'알 수 없는 연결 방식입니다.'});
+      if(body.regenerate || body.enabled===false || (body.mode && body.mode!==settings.phone.mode)){
+        settings.phone.token=newToken();
+        stopLan();
+      }
+      if(body.renew)pairing.reset();
+      if(body.mode) settings.phone.mode=body.mode;
       if (typeof body.enabled === 'boolean') settings.phone.enabled = body.enabled;
       saveSettings();
       if (settings.phone.enabled) await startLan(); else stopLan();
@@ -932,39 +939,43 @@ const LAN_PORT = PORT + 1;
 let lanServer = null;
 let lanError = '';
 
-function lanAddresses() {
-  const skip = /vEthernet|WSL|Docker|VirtualBox|VMware|Hyper-V|Loopback|Tailscale|ZeroTier|WireGuard|Bluetooth/i;
-  const out = [];
-  for (const [name, list] of Object.entries(os.networkInterfaces())) {
-    for (const a of list || []) {
-      if (a.family !== 'IPv4' && a.family !== 4) continue;
-      if (a.internal || a.address.startsWith('169.254.')) continue;
-      out.push({ name, address: a.address, virtual: skip.test(name) });
-    }
+let lanHost='';
+async function startLan() {
+  if(!settings.phone.enabled)return;
+  const addr=mobile.addresses(settings.phone.mode)[0];
+  if(lanServer && addr?.address===lanHost)return;
+  if(lanServer)stopLan();
+  if(!addr){
+    lanError=settings.phone.mode==='tailscale'?'이 PC에서 Tailscale에 로그인하고 연결을 켜 주세요.':'사용 가능한 사설 네트워크가 없어요.';
+    return;
   }
-  const priv = ip => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
-  out.sort((x, y) => (x.virtual - y.virtual) || (priv(y.address) - priv(x.address)));
-  return out;
-}
-
-function startLan() {
-  return new Promise(resolve => {
-    if (lanServer) return resolve();
-    lanError = '';
-    const s = http.createServer((req, res) => handle(req, res, true));
-    s.on('error', e => {
-      lanError = e.code === 'EADDRINUSE' ? `포트 ${LAN_PORT}를 다른 프로그램이 쓰고 있어요.` : `휴대폰 접속을 열지 못했어요: ${e.message}`;
-      log('lan error', String(e));
-      lanServer = null;
+  lanError='';
+  lanHost=addr.address;
+  const s=http.createServer((req,res)=>handle(req,res,true));
+  lanServer=s;
+  await new Promise(resolve=>{
+    s.on('error',e=>{
+      if(lanServer===s){
+        lanError='휴대폰 연결 실패 · '+e.code;
+        lanServer=null;
+        lanHost='';
+      }
       resolve();
     });
-    s.listen(LAN_PORT, process.env.FOREST_LAN_HOST || '0.0.0.0', () => { lanServer = s; log('phone access on :' + LAN_PORT); resolve(); });
+    s.once('close',resolve);
+    s.listen(LAN_PORT,lanHost,()=>{log('phone access on',settings.phone.mode);resolve();});
   });
 }
+// VPN 로그인, 절전 복귀 및 네트워크 변경을 확인한다. 다른 연결 방식으로 자동 전환하지 않는다.
+setInterval(()=>{if(settings.phone.enabled)startLan();},15000).unref();
+
 function dropRemoteClients() {
   for (const res of clients) if (res.remote) { try { res.end(); } catch { /* ignore */ } clients.delete(res); }
 }
 function stopLan() {
+  pairing.reset();
+  lanHost='';
+  lanError='';
   dropRemoteClients();
   if (lanServer) {
     lanServer.close();
@@ -975,17 +986,15 @@ function stopLan() {
 }
 
 function publicSettings() {
-  const urls = lanAddresses().map(a => ({
-    name: a.name, virtual: a.virtual,
-    url: `http://${a.address}:${LAN_PORT}/?k=${encodeURIComponent(settings.phone.token)}`,
-  }));
+  const urls=lanServer?.listening?[{name:settings.phone.mode,
+    url:'http://'+lanHost+':'+LAN_PORT+'/?k='+pairing.issue()}]:[];
   return {
     ntfy: {
       enabled: settings.ntfy.enabled, includeSummary: settings.ntfy.includeSummary,
       topic: settings.ntfy.topic, server: settings.ntfy.server,
       subscribeUrl: `${settings.ntfy.server.replace(/\/$/, '')}/${settings.ntfy.topic}`,
     },
-    phone: { enabled: settings.phone.enabled, running: !!lanServer, error: lanError, port: LAN_PORT, urls },
+    phone: { mode:settings.phone.mode,enabled: settings.phone.enabled, running: !!lanServer?.listening, error: lanError, port: LAN_PORT, urls },
   };
 }
 

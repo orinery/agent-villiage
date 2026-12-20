@@ -383,9 +383,9 @@ els.composer.addEventListener('submit', async e => {
   if (!a) return;
   const list = pendingAtt(a.id);
   if (list.some(f => f.loading)) { toast(a, '잠깐만요', '첨부 파일을 아직 올리는 중이에요.'); return; }
-  let text = els.input.value.trim();
-  if (!text && list.length) text = '첨부한 파일을 확인해 줘.';
-  if (!text) return;
+  let text = els.input.value;
+  if (!text.trim() && list.length) text = '첨부한 파일을 확인해 줘.';
+  if (!text.trim()) return;
   els.sendBtn.disabled = true;
   try {
     await api(`/api/agents/${a.id}/send`, { text, mode: chatMode, attachments: list.map(f => ({ name: f.name })) });
@@ -951,8 +951,7 @@ async function openPush() {
         <div class="copy-line"><code>${esc(n.topic)}</code><button class="icon-btn" id="copyTopic">복사</button></div>
       </div>
     </div>
-    <label class="check"><input type="checkbox" id="ntfySummary" ${n.includeSummary ? 'checked' : ''}>
-      <span>알림에 결과 요약도 넣기<br><small style="color:var(--ink-soft)">끄면 누가 끝냈는지와 걸린 시간만 보내요.</small></span></label>
+    <p>직원 이름, 완료·실패 여부, 소요 시간만 전송합니다. 프롬프트, 답변, PC 주소는 보내지 않아요.</p>
     <div class="note">알림은 무료 공개 서비스 <b>ntfy.sh</b>를 거쳐 휴대폰으로 가요. 주제 이름을 아는 사람은 알림을 볼 수 있으니 남에게 알려 주지 마세요. 걱정되면 <b>주제 새로 만들기</b>를 누르세요(휴대폰에서 다시 구독해야 해요).</div>
     <div class="row-actions">
       <button class="btn small" id="ntfyTest">테스트 알림 보내기</button>
@@ -961,7 +960,6 @@ async function openPush() {
     <h3>PC 화면 알림</h3>
     <p>${pcLine}</p>`);
   $('#ntfySwitch').addEventListener('click', async () => { await saveSetting('/api/settings/ntfy', { enabled: !n.enabled }); openPush(); });
-  $('#ntfySummary').addEventListener('change', e => saveSetting('/api/settings/ntfy', { includeSummary: e.target.checked }));
   $('#copyTopic').addEventListener('click', e => { navigator.clipboard.writeText(n.topic).then(() => { e.target.textContent = '복사됨'; }); });
   $('#ntfyTest').addEventListener('click', async e => {
     const b = e.target; b.disabled = true; b.textContent = '보내는 중…';
@@ -981,56 +979,43 @@ async function openPhone() {
   const s = await loadSettings();
   if (!s) return;
   const p = s.phone;
-  const urls = p.urls || [];
-  const main = urls.find(u => !u.virtual) || urls[0];
-  const shortUrl = u => u.replace(/\/?\?k=.*$/, '/');
-  let body = `
+  const vpn=p.mode==='tailscale';
+  const main=p.urls[0];
+  const shortUrl=u=>u.split('?')[0];
+  const body=`
     <div class="switch-row">
-      <div class="sw-text">같은 와이파이의 휴대폰에서 접속하기<small>${p.enabled ? (p.running ? '켜져 있어요' : '열지 못했어요') : '꺼져 있어요'}</small></div>
-      <button class="switch ${p.enabled ? 'on' : ''}" id="phoneSwitch" aria-label="휴대폰 접속 켜기 또는 끄기" aria-pressed="${p.enabled}"></button>
-    </div>`;
-  if (p.error) body += `<div class="note warn">${esc(p.error)}</div>`;
-  if (p.enabled && p.running && main) {
-    body += `
-      <h3>휴대폰 카메라로 QR을 찍으세요</h3>
-      <div class="qr-box">
-        <img id="phoneQr" src="${qrSrc(main.url)}" alt="휴대폰 접속 QR 코드">
-        <div class="qr-text">
-          <p>휴대폰이 이 PC와 <b>같은 와이파이</b>에 연결돼 있어야 해요. 한 번 들어가면 다음부터는 아래 주소만으로 들어올 수 있어요. 홈 화면에 추가해 두면 앱처럼 쓸 수 있어요.</p>
-          <div class="copy-line"><code id="phoneUrl">${esc(shortUrl(main.url))}</code></div>
-          ${urls.length > 1 ? `<div class="addr-list">안 열리면 다른 주소로: ${urls.filter(u => u !== main).map(u => `<button data-url="${esc(u.url)}">${esc(shortUrl(u.url).replace(/^http:\/\//, ''))}</button>`).join(' · ')}</div>` : ''}
-        </div>
-      </div>
-      <div class="note warn">QR에는 접속 열쇠가 들어 있어요. 남에게 보여 주지 마세요. 들어온 휴대폰을 모두 내보내려면 <b>열쇠 새로 만들기</b>를 누르세요.</div>
-      <div class="note">휴대폰에서도 일을 맡기고, 진행 상황과 결과 그림을 볼 수 있어요. 폴더 열기 · 끄기 · 이 설정은 PC에서만 돼요.</div>
-      <div class="row-actions"><button class="btn small ghost" id="phoneRegen">열쇠 새로 만들기</button></div>`;
-  } else if (p.enabled && !main) {
-    body += '<div class="note warn">이 PC의 와이파이 주소를 찾지 못했어요. 와이파이나 유선 인터넷에 연결돼 있는지 확인해 주세요.</div>';
-  } else if (!p.enabled) {
-    body += `
-      <ul>
-        <li>켜면 같은 와이파이 안에서만 열리는 주소와 QR 코드를 만들어요.</li>
-        <li>처음 켤 때 <b>Windows 방화벽</b> 창이 뜨면 <b>허용</b>을 눌러 주세요. (개인 네트워크)</li>
-        <li>휴대폰에서도 일을 맡기고 결과를 볼 수 있어요.</li>
-      </ul>
-      <div class="note warn">카페 같은 공용 와이파이에서는 켜지 마세요.</div>`;
-  }
-  openModal('휴대폰 접속', body);
-  $('#phoneSwitch').addEventListener('click', async e => {
-    e.target.disabled = true;
-    await saveSetting('/api/settings/phone', { enabled: !p.enabled });
-    openPhone();
-  });
+      <div class="sw-text">휴대폰 접속<small>${p.enabled?(p.running?'접속 대기 중':'연결 준비 중'):'꺼져 있어요'}</small></div>
+      <button class="switch ${p.enabled?'on':''}" id="phoneSwitch" aria-label="휴대폰 접속" aria-pressed="${p.enabled}"></button>
+    </div>
+    <label>연결 방식 <select id="phoneMode">
+      <option value="tailscale" ${vpn?'selected':''}>외부 접속 · Tailscale</option>
+      <option value="lan" ${vpn?'':'selected'}>같은 네트워크</option>
+    </select></label>
+    <p>${vpn?'PC와 휴대폰의 Tailscale 앱에서 같은 계정으로 로그인하고 두 기기 모두 연결을 켜세요. PC와 사무실 서버가 켜져 있어야 합니다.':'신뢰하는 개인 네트워크에서만 켜세요. 이 방식은 HTTP로 전송됩니다.'}</p>
+    ${p.error?'<div class="note warn">'+esc(p.error)+'</div>':''}
+    ${main?`<div class="qr-box"><img src="${qrSrc(main.url)}" alt="5분간 유효한 일회용 접속 QR">
+      <div class="qr-text">휴대폰 카메라로 QR을 스캔하세요. 첫 연결 후 같은 브라우저에서 아래 주소를 즐겨찾기에 저장하세요.
+      <div class="copy-line"><code>${esc(shortUrl(main.url))}</code></div></div></div>
+      <p>QR은 발급 후 5분간 한 번만 사용할 수 있어요. QR을 공유하지 마세요. 연결한 휴대폰은 작업 지시와 기록 열람이 가능합니다.</p>`:''}
+    <div class="row-actions">
+      <button class="btn small" id="phoneRefresh">연결 상태 확인</button>
+      ${main?'<button class="btn small" id="renewQr">새 QR 발급</button>':''}
+      ${p.enabled?'<button class="btn small ghost" id="phoneRegen">모든 기기 연결 해제</button>':''}
+    </div>
+    <p>접속을 끄거나 방식을 바꾸면 기존 휴대폰에서 다시 연결해야 합니다. 알림은 상단 휴대폰 알림에서 따로 설정하세요.</p>`;
+  openModal('휴대폰 접속',body);
+  const change=async body=>{await saveSetting('/api/settings/phone',body);openPhone();};
+  $('#phoneMode').onchange=e=>change({mode:e.target.value,enabled:false});
+  $('#phoneSwitch').onclick=()=>change({enabled:!p.enabled});
+  $('#phoneRefresh').onclick=()=>change({});
+  if(main)$('#renewQr').onclick=()=>change({renew:true});
   const regen = document.getElementById('phoneRegen');
   if (regen) regen.addEventListener('click', async () => {
     if (!confirm('열쇠를 새로 만들까요? 지금 들어와 있는 휴대폰은 모두 다시 QR을 찍어야 해요.')) return;
     await saveSetting('/api/settings/phone', { regenerate: true });
     openPhone();
   });
-  els.modalBody.querySelectorAll('.addr-list button').forEach(b => b.addEventListener('click', () => {
-    $('#phoneQr').src = qrSrc(b.dataset.url);
-    $('#phoneUrl').textContent = shortUrl(b.dataset.url);
-  }));
+
 }
 $('#pushBtn').addEventListener('click', openPush);
 $('#phoneBtn').addEventListener('click', openPhone);

@@ -149,6 +149,6 @@ module.exports = async function runTeam(task,ctx) {
       }
     }
     finish(task,result,error);
-    if(!root.stopped) sendPhone(name(id)+(error?' · 작업 중단':' · 작업 완료'),task.secs+'초',[error?'warning':'white_check_mark']);
+    if(!root.stopped) sendPhone(name(id),!!error,task.secs);
   }
 };
