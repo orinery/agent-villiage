@@ -255,6 +255,7 @@ function openChat(id, focus = {}) {
   markSeen(id);
   els.chat.setAttribute('aria-hidden', 'false');
   els.chatName.textContent = a.name;
+  $('#ideaBar').hidden=id!=='danpung';
   els.chatRole.textContent = `${a.species} · ${a.role}`;
   renderFolder(); renderModel();
   renderAttachments();
@@ -314,6 +315,7 @@ function renderMessages(forceBottom = false, focusMid = null) {
       html += `<div class="msg user" data-mid="${esc(m.id)}">${groups.map(([k, l]) => mediaHtml(l, k)).join('')}<div class="text">${esc(m.text)}</div><div class="meta">${tags}<span>${fmtTime(m.ts)}</span></div></div>`;
     } else if (m.role === 'assistant') {
       html += `<div class="msg assistant"><div class="text"><span class="who-tag">${esc(a.name)}</span>${markdown(m.text, a.id)}</div></div>`;
+      if(a.id==='danpung'&&m.text&&!m.delegated)html+=`<button class="mini-btn idea-save" data-idea="${esc(m.id)}">＋ 노트에 저장</button>`;
     } else if (m.role === 'error') {
       html += `<div class="msg error"><div class="text"><span class="who-tag">${esc(a.name)}</span>${esc(m.text)}</div></div>`;
     } else if (m.role === 'note') {
@@ -866,7 +868,7 @@ document.addEventListener('keydown', e => {
 const EXAMPLES = {
   dotori: '반응형 할 일 앱을 만들고 GPT 검증까지 해 줘',
   iseul: '카페 홈페이지용 배너 이미지를 만들어 줘',
-  danpung: '로그인 방식 두 가지를 공식 문서 기준으로 비교해 줘',
+  danpung: '혼자 개발할 만한 서비스를 찾고 있어. 내 관심사와 일상에서 불편한 점을 물어보고 같이 아이디어를 찾아보자.',
   kongi: '모바일에서 메뉴가 겹치지 않게 수정해 줘',
   bamsongi: '할 일 목록에 로컬 저장 기능을 추가해 줘',
   seori: '현재 폴더의 코드 변경사항을 검토해 줘',

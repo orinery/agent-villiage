@@ -54,8 +54,8 @@ const AGENTS = [
     desc: '기획, 업무 분배, 검증 관리와 결과 보고를 맡아. 직접 제작하지 마.' },
   { id: 'iseul', name: '이슬', role: 'GPT 디자이너', species: '사슴', animal: 'deer',
     desc: 'UI/UX, 배너, 아이콘, 시안을 맡아. 이미지 생성 도구가 없으면 한계를 밝혀.' },
-  { id: 'danpung', name: '단풍', role: '기술 기획자', species: '여우', animal: 'fox',
-    desc: '기술 조사와 서비스 기획, 공식 문서 비교와 기능 명세를 맡아.' },
+  { id: 'danpung', name: '단풍', role: '기획자 · 아이디어 파트너', species: '여우', animal: 'fox',
+    desc: '기술 조사와 서비스 기획, 공식 문서 비교와 기능 명세, 아이디어 발굴을 맡아.' },
   { id: 'kongi', name: '콩이', role: '웹 퍼블리셔', species: '토끼', animal: 'rabbit',
     desc: '반응형 마크업, CSS, 접근성, 화면 구현을 맡아.' },
   { id: 'bamsongi', name: '밤송이', role: '풀스택 개발자', species: '고슴도치', animal: 'hedgehog',
@@ -714,6 +714,17 @@ async function handle(req, res, remote) {
     const requested = req.headers['x-project-id'];
     if (req.method === 'POST' && requested && requested !== state.project.id)
       return sendJson(res,409,{error:'프로젝트가 바뀌었어요. 새로고침해 주세요.'});
+    if(p==='/api/ideas' && req.method==='POST'){
+      const body=await readBody(req);
+      if(requested!==state.project.id)return sendJson(res,409,{error:'프로젝트가 바뀌었어요.'});
+      const notes=state.ideas||[];
+      if(body?.action==='list')return sendJson(res,200,{notes});
+      const result=require('./ideas').changeIdeas(notes,body);
+      if(result.error)return sendJson(res,result.status,{error:result.error});
+      state.ideas=result.notes;
+      saveState();
+      return sendJson(res,200,{notes:result.notes});
+    }
     if(p==='/api/preferences' && req.method==='POST'){
       if(remote)return pcOnly();
       const {mode,agent,model,review}=await readBody(req);

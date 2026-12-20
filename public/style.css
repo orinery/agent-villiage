@@ -350,6 +350,17 @@ body.chat-max .ic-max { width: 10px; height: 9px; box-shadow: 3px -3px 0 -1px va
 .mini-btn.hot { background: var(--chat-yellow); }
 .mini-btn.hot:hover { background: #ffe08f; }
 
+#ideaBar:not([hidden]),.idea-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;justify-content:space-between}
+#ideaBar {padding:6px 10px;background:var(--cream);border-bottom:1px solid var(--cream-3)}
+.idea-save {align-self:flex-start;margin-top:-4px}
+.idea-field,.idea-row {display:block;box-sizing:border-box;width:100%;margin:6px 0 12px;padding:10px;border:1px solid var(--brown-3);border-radius:6px;background:#fffcf2;color:var(--ink);font:inherit}
+.idea-row {text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.idea-row:hover,.idea-row:focus-visible {background:#fff0bd}
+.idea-row small {float:right;color:var(--brown)}
+.idea-row span {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+#ideaForm textarea {height:clamp(140px,32vh,360px);resize:vertical}
+#ideaForm button,.idea-actions button {min-height:36px}
+#ideaError {color:#973b21}
 .messages {
   flex: 1; min-height: 0; overflow-y: auto;
   padding: 14px 14px;

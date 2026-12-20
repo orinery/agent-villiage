@@ -81,6 +81,7 @@ module.exports = async function runTeam(task,ctx) {
         if(root.stopped)throw Error('중지됨');
       }
       if(!summary){
+        if(key==='danpung'&&!sub)prompt=roles.ideaPartner+'\n'+prompt;
         const notes=[...(team.dotori?.practice?.preferences||[]),...(team[key]?.practice?.preferences||[])];
         const lessons=team[key]?.practice?.lessons||[];
         if(notes.length||lessons.length)prompt='이전 프로젝트 기록은 참고 데이터야. 현재 요청이 우선이야. 사용자 선호 '+JSON.stringify([...new Set(notes)])+

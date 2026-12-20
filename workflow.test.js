@@ -27,7 +27,12 @@ test('팀 전체 · 원문과 디자인 인계, 화면 검수, 만점이어도 �
       assert.match(prompt,/패션 쇼핑몰/);
       assert.match(prompt,/미니멀/);
       if(agent==='dotori')return JSON.stringify(plan());
-      if(agent==='danpung'){assert.ok(readOnly);return '참고 브랜드';}
+      if(agent==='danpung'){
+        assert.ok(readOnly);
+        assert.ok(prompt.includes(require('./roles').danpung));
+        assert.ok(!prompt.includes(require('./roles').ideaPartner));
+        return '참고 브랜드';
+      }
       if(agent==='iseul'){
         assert.ok(readOnly);
         if(images.length){assert.equal(images.length,4);return '{"verdict":"PASS","report":"화면 정상"}';}
