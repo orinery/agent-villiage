@@ -256,7 +256,7 @@ function openChat(id, focus = {}) {
   els.chat.setAttribute('aria-hidden', 'false');
   els.chatName.textContent = a.name;
   els.chatRole.textContent = `${a.species} · ${a.role}`;
-  renderFolder();
+  renderFolder(); renderModel();
   renderAttachments();
   els.chatAvatar.outerHTML = avatarHtml(a).replace('<span class="chat-avatar', '<span id="chatAvatar" class="chat-avatar');
   els.chatAvatar = $('#chatAvatar');
@@ -713,8 +713,58 @@ function setChip(chip, pct, { checking = false, title = '' } = {}) {
   chip.classList.toggle('checking', checking);
   chip.title = title;
 }
+const modeLabels={economy:'절약',balanced:'균형',quality:'고성능'};
+function renderModel(){
+  const prefs=usageData?.prefs;
+  if(!prefs)return;
+  $('#economyBtn').textContent=modeLabels[prefs.mode]+' · 토큰';
+  const select=$('#agentModel');
+  select.value=selected==='iseul'?'gpt':prefs.models[selected]||'auto';
+  select.disabled=isRemote||selected==='iseul';
+  select.title=selected==='iseul'?'이미지 담당은 GPT 고정':'자동은 사무실 사용 모드와 요청에 따라 결정해요.';
+}
+async function preference(body){
+  try{renderUsage(await api('/api/preferences',body));}
+  catch(e){renderModel();alert(e.message);}
+}
+$('#agentModel').onchange=e=>preference({agent:selected,model:e.target.value});
+$('#compactBtn').onclick=async()=>{
+  if(!selected)return;
+  try{await api('/api/agents/'+selected+'/compact');}catch(e){alert(e.message);}
+};
+function efficiencyPanel(){
+  if(!usageData?.prefs)return;
+  const {prefs,stats}=usageData;
+  const options=(choices,value)=>Object.entries(choices).map(([v,label])=>
+    `<option value="${v}" ${v===value?'selected':''}>${label}</option>`).join('');
+  let sum=0,unknown=0;
+  const rows=[...agents.values()].map(a=>{
+    const r=stats[a.id]||{};
+    const tokens=(r.input||0)+(r.output||0);
+    sum+=tokens;unknown+=r.unknown||0;
+    return `<tr><th>${esc(a.name)}</th><td>${r.calls||0}</td><td>${(r.input||0).toLocaleString()}</td><td>${(r.output||0).toLocaleString()}</td><td>${r.unknown||0}</td></tr>`;
+  }).join('');
+  openModal('사용 모드와 토큰',`
+    <div class="eff-controls">
+      <label>자동 모델 <select id="officeMode">${options(modeLabels,prefs.mode)}</select></label>
+      <label>서리 검수 <select id="checkMode">${options({static:'파일만',test:'테스트 포함',screen:'화면 확인 요청'},prefs.review)}</select></label>
+    </div>
+    <p>절약은 자동 수정 0회, 균형은 1회, 고성능은 2회까지 진행해요. 직원별로 지정한 모델이 우선해요. 이슬은 GPT 고정이에요.</p>
+    <p>기본 검수는 변경된 파일을 읽고 판단해요. 테스트와 화면 확인은 실행 환경에 따라 제한될 수 있어요.</p>
+    <h3>오늘 집계한 토큰 · ${sum.toLocaleString()}개</h3>
+    <div class="eff-scroll"><table><thead><tr><th>직원</th><th>호출</th><th>입력</th><th>출력</th><th>미집계</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p>전체 프로젝트의 업무 호출 기준입니다. 캐시 입력 포함, 토큰 정보가 없는 ${unknown}회는 합계에서 제외했어요. 구독 한도와는 다를 수 있어요.</p>`);
+  for(const [id,key] of [['officeMode','mode'],['checkMode','review']]){
+    const select=$('#'+id);
+    select.disabled=isRemote;
+    select.onchange=()=>preference({[key]:select.value});
+  }
+}
+$('#economyBtn').onclick=efficiencyPanel;
+
+
 function renderUsage(u) {
-  usageData = u;
+  usageData = u; renderModel();
   const c = u.claude;
   const cMain = c && (c.fiveHour || c.sevenDay);
   setChip($('#claudeChip'), cMain ? cMain.pct : null, {
@@ -827,7 +877,7 @@ function openGuide() {
   openModal('작업 가이드', `
     <h3>이렇게 맡겨요</h3>
     <ol>
-      <li><b>도토리</b>에게 요청하면 기획부터 분배까지 맡아요. 제작 후에는 서리가 GPT로 검증해요.</li>
+      <li><b>도토리</b>에게 요청하면 기획부터 분배까지 맡아요. 간단한 업무는 바로 배정하고, 일반 제작은 서리가 검토해요.</li>
       <li>맡길 일을 적고 <b>Enter</b>를 누르세요. 줄을 바꾸려면 Shift+Enter예요.</li>
       <li>일하는 동안 말풍선과 이름 버튼에 <b>일하는 중</b> 표시와 지금 하는 일이 보여요.</li>
       <li>끝나면 소리와 알림이 오고, 만든 그림은 채팅에 바로 떠요.</li>
@@ -844,7 +894,7 @@ function openGuide() {
     </ul>
     <h3>알아 두세요</h3>
     <div class="note warn">직원들은 이 PC에서 진짜로 파일을 만들고 명령을 실행해요. 명령 실행을 막으려면 <code>config.json</code>의 <code>allowedTools</code>에서 Bash와 PowerShell을 지운 뒤 다시 켜 주세요.</div>
-    <div class="note">이슬과 서리는 Codex를, 나머지는 Claude를 사용해요. 위쪽 <b>Claude</b> 칸에서 확인할 수 있어요.</div>`);
+    <div class="note">직원별로 자동 또는 모델을 선택할 수 있어요. 이슬은 GPT로 고정돼요. 상단 사용 모드에서 오늘 집계한 토큰을 확인하세요.</div>`);
   els.modalBody.querySelectorAll('.example').forEach(b => b.addEventListener('click', () => {
     closeModal();
     openChat(b.dataset.id);
@@ -1041,6 +1091,7 @@ function cardHtml(t, col, queuePos) {
   const err = t.status === 'error';
   let time = '', extra = '';
   const meta = [`<span>부탁 <b>${esc(requester(t))}</b></span>`];
+  if(t.model)meta.push('<span>'+esc(t.model)+'</span>');
   if (t.parentId) meta.push('<span>도토리 배정</span>');
   if (t.mode === 'draft') meta.push('<span>시안 먼저</span>');
   if (t.attachments && t.attachments.length) meta.push(`<span>첨부 ${t.attachments.length}</span>`);
@@ -1069,6 +1120,7 @@ function cardHtml(t, col, queuePos) {
     ${thumb}<div class="card-text">${esc(t.text)}</div>
     <div class="card-meta">${meta.join('')}</div>
     ${extra}
+    ${t.retryable ? `<button class="mini-btn" data-retry="${t.id}">실패 단계부터 재개</button>` : ""}
   </div>`;
 }
 function short(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
@@ -1138,6 +1190,12 @@ function openTask(id) {
 }
 
 $('#boardCols').addEventListener('click', e => {
+  const retry=e.target.closest('[data-retry]');
+  if(retry){
+    retry.disabled=true;
+    api('/api/tasks/'+retry.dataset.retry+'/retry').catch(err=>{retry.disabled=false;alert(err.message);});
+    return;
+  }
   const cancel = e.target.closest('[data-cancel]');
   if (cancel) {
     e.stopPropagation();
@@ -1159,6 +1217,7 @@ $('#boardCols').addEventListener('click', e => {
 });
 $('#boardCols').addEventListener('keydown', e => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
+  if(e.target.closest('[data-retry]'))return;
   const el = e.target.closest('[data-cancel], [data-task]');
   if (!el) return;
   e.preventDefault();

@@ -26,8 +26,6 @@ const DEFAULT_CONFIG = {
   port: 4747,
   // 비워 두면 자동으로 찾는다 (예: C:\\Users\\me\\.local\\bin\\claude.exe)
   claudePath: '',
-  // 빈 문자열이면 Claude 기본 모델
-  model: '',
   // acceptEdits: 각 직원의 작업 폴더 안 파일 수정은 자동 허용
   permissionMode: 'acceptEdits',
   // 직원이 물어보지 않고 쓸 수 있는 도구. Bash/PowerShell을 빼면 명령 실행은 막힌다.
@@ -62,23 +60,12 @@ const AGENTS = [
     desc: '반응형 마크업, CSS, 접근성, 화면 구현을 맡아.' },
   { id: 'bamsongi', name: '밤송이', role: '풀스택 개발자', species: '고슴도치', animal: 'hedgehog',
     desc: '프론트엔드, 서버, API, 버그 수정과 테스트를 담당해.' },
-  { id: 'seori', name: '서리', role: 'GPT 리뷰어', species: '은여우', animal: 'fox', tint: 'silver',
+  { id: 'seori', name: '서리', role: '코드 리뷰어', species: '은여우', animal: 'fox', tint: 'silver',
     desc: '독립적인 코드 리뷰와 2차 검증 담당이야. 파일 수정 없이 결함과 근거, 검사 범위를 밝혀.' },
   { id: 'bori', name: '보리', role: '코딩 튜터', species: '갈색 토끼', animal: 'rabbit', tint: 'brown',
     desc: '개념 설명과 실습, 기술 문서를 맡아. 학습 질문에는 파일을 수정하지 마.' },
 ];
 const AGENT_BY_ID = Object.fromEntries(AGENTS.map(a => [a.id, a]));
-
-function systemPromptFor(a) {
-  return [
-    `너는 '동물의 숲 컴퍼니'에서 일하는 ${a.species} 직원 "${a.name}"이고, 역할은 ${a.role}이야. ${a.desc}`,
-    '- 사용자는 한국어로 일을 맡겨. 한국어로 친근하고 짧게 답해.',
-    '- 지금 작업 폴더가 너의 책상이야. 만든 결과 파일은 이 폴더 안에 저장해.',
-    '- 그림·차트·도식이 필요하면 PNG 또는 SVG 파일로 이 폴더에 저장해. 저장한 그림은 사용자의 채팅창에 자동으로 보여.',
-    '- 결과 글이 길면 .md 파일로 저장하고, 채팅에는 핵심만 적어.',
-    '- 일이 끝나면 한 일과 만든 파일 이름을 2~4줄로 요약해.',
-  ].join('\n');
-}
 
 // ---------- 상태 저장 ----------
 let state = { agents: {} };
@@ -117,7 +104,7 @@ if (!state.tasksMigrated) {
 }
 for (const t of state.tasks) {
   // 서버가 꺼질 때 하던 일은 멈춘 것으로
-  if (t.status === 'running') { t.status = 'error'; t.finishedAt = Date.now(); t.note = '서버가 다시 켜져서 멈췄어요'; t.seen = false; }
+  if (t.status === 'running') { if(state.checkpoints?.[t.id]?.plan)t.retryable=true; t.status = 'error'; t.finishedAt = Date.now(); t.note = '서버가 다시 켜져서 멈췄어요'; t.seen = false; }
 }
 const projects = require('./projects');
 projects.initialize(state,ROOT);
@@ -126,7 +113,10 @@ function available() {
 }
 function pushTask(t) {
   state.tasks.push(t);
-  if (state.tasks.length > 600) state.tasks.splice(0, state.tasks.length - 600);
+  if (state.tasks.length > 600) {
+    const index=state.tasks.findIndex(task=>task.finishedAt&&!task.retryable);
+    if(index>=0) state.tasks.splice(index,1);
+  }
   changedTask(t);
 }
 function changedTask(t) { saveState(); broadcast('task', t); }
@@ -157,18 +147,24 @@ function startNext(id) {
   t.status = 'running';
   t.startedAt = Date.now();
   const m = addMessage(id, {
-    role: 'user', text: t.text, from: t.from === 'phone' ? 'phone' : undefined, taskId: t.id,
+    role: 'user', delegated:!!t.compact, text: t.text, from: t.from === 'phone' ? 'phone' : undefined, taskId: t.id,
     mode: t.mode === 'draft' ? 'draft' : undefined, attachments: t.attachments && t.attachments.length ? t.attachments : undefined,
   });
   t.msgId = m.id;
   changedTask(t);
-  if (['dotori','seori','iseul'].includes(id)) {
-    const context = state.agents[id].messages.slice(0,-1).filter(m=>m.ts>=(state.agents[id].historyStart||0) && ['user','assistant'].includes(m.role))
-      .slice(-6).map(m=>m.role+' '+m.text).join('\n').slice(-5000);
-    runTeam(t,{agents:AGENT_BY_ID,runtime,agentDir,buildPrompt,scanFiles,addMessage,setStatus,changedTask,pushTask,
-      newTaskId,broadcast,fileUrl,kindOf,short,config,claude:CLAUDE,env:childEnv(),sendPhone,context})
-      .catch(e=>log('team error',String(e))).finally(()=>setImmediate(schedule));
-  } else runTask(t);
+  const checkpoints=state.checkpoints??={};
+  const checkpoint=checkpoints[t.id]??={};
+  runTeam(t,{agents:AGENT_BY_ID,runtime,agentDir,buildPrompt,scanFiles,addMessage,setStatus,changedTask,pushTask,
+    newTaskId,broadcast,fileUrl,kindOf,short,config,claude:CLAUDE,env:childEnv(),sendPhone,
+    prefs:structuredClone(usage.prefs),agentState:state.agents[id],checkpoint,saveState,track,updateClaudeUsage,
+    describeTool,attachmentDir:t.attachments?.length?attachDir(id):null,
+    clearCheckpoint:()=>{delete checkpoints[t.id];saveState();}})
+    .catch(e=>{
+      log('team error',String(e));
+      Object.assign(t,{status:'error',note:e.message,finishedAt:Date.now()});
+      Object.assign(runtime[id],{busy:false,taskId:null,child:null});
+      changedTask(t);setStatus(id,'대기 중');
+    }).finally(()=>setImmediate(schedule));
 }
 let saveTimer = null;
 saveState();
@@ -258,6 +254,17 @@ async function sendPhone(title, message, tags = [], force = false) {
 const USAGE_FILE = path.join(DATA_DIR, 'usage.json');
 let usage = { claude: null };
 try { usage = { ...usage, ...JSON.parse(fs.readFileSync(USAGE_FILE, 'utf8')) }; } catch { /* 처음 */ }
+const efficiency=require('./efficiency');
+usage.prefs??={mode:'balanced',models:{},review:'static'};
+usage.stats??={};
+function saveUsage(){
+  fs.writeFileSync(USAGE_FILE,JSON.stringify(usage),'utf8');
+  broadcast('usage',publicUsage());
+}
+function track(id,model,tokens){
+  efficiency.record(usage.stats,id,model,tokens);
+  try{saveUsage();}catch(e){log('usage save',String(e));}
+}
 let probing = false;
 let gptCache = null;
 
@@ -370,14 +377,9 @@ function readCodexUsage() {
 }
 
 function publicUsage() {
-  return { claude: usage.claude, claudeChecking: probing, gpt: readCodexUsage() };
+  return { prefs:usage.prefs,stats:usage.stats.day===new Date().toDateString()?usage.stats.agents:{},claude: usage.claude, claudeChecking: probing, gpt: readCodexUsage() };
 }
 
-// 앱이 열려 있으면 20분마다 Claude 사용량을 새로 확인 (작업할 때마다 자동으로도 갱신됨)
-setInterval(() => {
-  const last = usage.claude && usage.claude.checkedAt || 0;
-  if (clients.size && Date.now() - last > 20 * 60000) probeClaude();
-}, 60000);
 setInterval(() => { gptCache = null; if (clients.size) broadcast('usage', publicUsage()); }, 5 * 60000);
 
 // ---------- Claude 실행 ----------
@@ -489,172 +491,6 @@ function buildPrompt(task) {
   return p;
 }
 
-function runTask(task, isRetry = false) {
-  const id = task.agent;
-  const text = task.text;
-  const a = AGENT_BY_ID[id];
-  const r = runtime[id];
-  const dir = agentDir(id);
-
-  if (!CLAUDE) {
-    addMessage(id, { role: 'error', text: 'Claude Code(claude)를 찾지 못했어요. Claude Code를 설치하고 로그인한 뒤 다시 켜 주세요. config.json의 claudePath에 경로를 적어도 돼요.' });
-    Object.assign(task, { status: 'error', finishedAt: Date.now(), seen: false, note: 'Claude Code를 찾지 못했어요' });
-    changedTask(task);
-    setImmediate(schedule);
-    return;
-  }
-
-  const before = scanFiles(dir);
-  const args = [...CLAUDE.pre, '-p', '--output-format', 'stream-json', '--verbose',
-    '--permission-mode', config.permissionMode || 'acceptEdits',
-    '--append-system-prompt', systemPromptFor(a)];
-  if (Array.isArray(config.allowedTools) && config.allowedTools.length) args.push('--allowedTools', config.allowedTools.join(','));
-  if (config.model) args.push('--model', config.model);
-  if (task.attachments && task.attachments.length && dir !== defaultDir(id)) args.push('--add-dir', attachDir(id));
-  const sid = state.agents[id].sessionId;
-  if (sid && !isRetry) args.push('--resume', sid);
-
-  r.busy = true;
-  r.taskId = task.id;
-  r.stopped = false;
-  r.task = short(text, 60);
-  r.startedAt = Date.now();
-  setStatus(id, short(text, 22));
-
-  log('run', id, 'resume=' + (sid && !isRetry ? sid : '-'));
-  const child = spawn(CLAUDE.cmd, args, { cwd: dir, env: childEnv(), windowsHide: true });
-  r.child = child;
-
-  let buf = '';
-  let stderr = '';
-  let sawText = false;
-  let lastText = '';
-  let resultMsg = null;
-
-  child.stdout.setEncoding('utf8');
-  child.stdout.on('data', chunk => {
-    buf += chunk;
-    let nl;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line) continue;
-      let ev;
-      try { ev = JSON.parse(line); } catch { continue; }
-      handleEvent(ev);
-    }
-  });
-  child.stderr.setEncoding('utf8');
-  child.stderr.on('data', d => { stderr = (stderr + d).slice(-4000); });
-
-  function handleEvent(ev) {
-    if (ev.type === 'system' && ev.subtype === 'init' && ev.session_id) {
-      state.agents[id].sessionId = ev.session_id;
-      saveState();
-    } else if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
-      if (ev.parent_tool_use_id) return; // 하위 작업의 세부 내용은 생략
-      for (const block of ev.message.content) {
-        if (block.type === 'text' && block.text && block.text.trim()) {
-          sawText = true;
-          lastText = block.text.trim();
-          addMessage(id, { role: 'assistant', text: block.text.trim() });
-          setStatus(id, '정리하는 중');
-        } else if (block.type === 'tool_use') {
-          const d = describeTool(block.name, block.input);
-          addMessage(id, { role: 'step', text: d });
-          setStatus(id, d);
-        }
-      }
-    } else if (ev.type === 'rate_limit_event') {
-      updateClaudeUsage(ev.rate_limit_info);
-    } else if (ev.type === 'result') {
-      resultMsg = ev;
-      if (ev.session_id) { state.agents[id].sessionId = ev.session_id; saveState(); }
-    }
-  }
-
-  child.on('error', err => {
-    log('spawn error', id, String(err));
-    stderr += '\n' + String(err);
-  });
-
-  child.on('close', code => {
-    r.child = null;
-    if (buf.trim()) { try { handleEvent(JSON.parse(buf.trim())); } catch { /* ignore */ } }
-
-    // 이어하기 세션이 사라졌으면 새 대화로 한 번 다시 시도
-    const resumeFailed = !resultMsg && !isRetry && sid && /No conversation found|session/i.test(stderr);
-    if (resumeFailed && !r.stopped) {
-      log('resume failed, retrying fresh', id);
-      state.agents[id].sessionId = null;
-      saveState();
-      return runTask(task, true);
-    }
-
-    // 새로 생기거나 바뀐 파일 → 채팅에 첨부
-    const after = scanFiles(dir);
-    const changed = [];
-    for (const [p, sig] of after) if (before.get(p) !== sig) changed.push(p);
-    const images = changed.filter(p => kindOf(p) === 'image').slice(0, 12);
-    const videos = changed.filter(p => kindOf(p) === 'video').slice(0, 6);
-    const others = changed.filter(p => kindOf(p) === 'file').slice(0, 20);
-
-    const isError = r.stopped || code !== 0 || (resultMsg && resultMsg.is_error);
-    if (resultMsg && !sawText && typeof resultMsg.result === 'string' && resultMsg.result.trim()) {
-      addMessage(id, { role: resultMsg.is_error ? 'error' : 'assistant', text: resultMsg.result.trim() });
-    }
-    if (images.length) {
-      addMessage(id, { role: 'images', files: images.map(p => ({ name: path.basename(p), url: fileUrl(id, p) })) });
-    }
-    if (videos.length) {
-      addMessage(id, { role: 'videos', files: videos.map(p => ({ name: path.basename(p), url: fileUrl(id, p) })) });
-    }
-    if (others.length) {
-      addMessage(id, { role: 'files', files: others.map(p => ({ name: path.relative(dir, p), url: fileUrl(id, p) })) });
-    }
-    if (r.stopped) {
-      addMessage(id, { role: 'error', text: '작업을 멈췄어요.' });
-    } else if (isError && !(resultMsg && resultMsg.result)) {
-      const why = short(stderr.split(/\r?\n/).filter(Boolean).slice(-3).join(' / '), 300) || `종료 코드 ${code}`;
-      addMessage(id, { role: 'error', text: `작업 중 문제가 생겼어요: ${why}` });
-    }
-
-    const secs = Math.round((Date.now() - r.startedAt) / 1000);
-    log('done', id, 'code=' + code, 'secs=' + secs);
-    const errNote = isError && !r.stopped ? short(stderr.split(/\r?\n/).filter(Boolean).slice(-1).join(' '), 120) : '';
-    Object.assign(task, {
-      status: r.stopped ? 'stopped' : isError ? 'error' : 'done',
-      finishedAt: Date.now(), secs,
-      seen: !!r.stopped, // 직접 멈춘 일은 이미 아는 일
-      images: images.length, image: images[0] ? fileUrl(id, images[0]) : null,
-      summary: short(lastText || (resultMsg && resultMsg.result) || '', 140),
-      note: r.stopped ? '직접 멈췄어요' : errNote,
-    });
-    changedTask(task);
-    r.busy = false;
-    r.task = '';
-    r.taskId = null;
-    r.startedAt = null;
-    setStatus(id, '대기 중');
-    broadcast('done', {
-      agent: id, task: task.id, ok: !isError, stopped: !!r.stopped, secs,
-      image: images[0] ? fileUrl(id, images[0]) : null,
-    });
-
-    if (!r.stopped) {
-      const title = !isError ? `${a.name}${josa(a.name, '이', '가')} 일을 끝냈어요` : `${a.name}의 작업에 문제가 생겼어요`;
-      const summary = (lastText || (resultMsg && resultMsg.result) || '').replace(/[#*`>|]/g, '').replace(/\s+/g, ' ').trim();
-      const body = settings.ntfy.includeSummary && summary ? short(summary, 180)
-        : `${a.role} · ${secs < 60 ? secs + '초' : Math.round(secs / 60) + '분'} 걸렸어요${images.length ? ` · 그림 ${images.length}장` : ''}`;
-      sendPhone(title, body, [!isError ? 'white_check_mark' : 'warning']);
-    }
-    setImmediate(schedule);
-  });
-
-  child.stdin.on('error', () => { /* ignore */ });
-  child.stdin.end(buildPrompt(task), 'utf8');
-}
-
 function stopTask(id) {
   const r = runtime[id];
   if (!r.child) return false;
@@ -670,10 +506,6 @@ function killTree(pid) {
   else { try { process.kill(pid, 'SIGTERM'); } catch { /* ignore */ } }
 }
 
-function josa(word, withBatchim, without) {
-  const code = word.charCodeAt(word.length - 1) - 0xac00;
-  return code >= 0 && code <= 11171 && code % 28 ? withBatchim : without;
-}
 
 // ---------- 창 열기 ----------
 function openWindow() {
@@ -882,6 +714,17 @@ async function handle(req, res, remote) {
     const requested = req.headers['x-project-id'];
     if (req.method === 'POST' && requested && requested !== state.project.id)
       return sendJson(res,409,{error:'프로젝트가 바뀌었어요. 새로고침해 주세요.'});
+    if(p==='/api/preferences' && req.method==='POST'){
+      if(remote)return pcOnly();
+      const {mode,agent,model,review}=await readBody(req);
+      const prefs=usage.prefs;
+      if(typeof mode==='string'&&Object.hasOwn(efficiency.presets,mode)) prefs.mode=mode;
+      else if(efficiency.ids.includes(agent)&&agent!=='iseul'&&efficiency.models.includes(model)) prefs.models[agent]=model;
+      else if(['static','test','screen'].includes(review))prefs.review=review;
+      else return sendJson(res,400,{error:'지원하지 않는 설정입니다.'});
+      saveUsage();
+      return sendJson(res,200,publicUsage());
+    }
     if (p === '/api/project' && req.method === 'POST') {
       if (remote) return pcOnly();
       const previous = state;
@@ -930,12 +773,17 @@ async function handle(req, res, remote) {
       return sendJson(res, 200, { name, kind: kindOf(name), size: fs.statSync(file).size, url: `/att/${id}/${encodeURIComponent(name)}` });
     }
 
-    if ((m = p.match(/^\/api\/agents\/([a-z]+)\/(send|stop|clear|open)$/)) && req.method === 'POST') {
+    if ((m = p.match(/^\/api\/agents\/([a-z]+)\/(send|stop|clear|open|compact)$/)) && req.method === 'POST') {
       const id = m[1];
       if (!AGENT_BY_ID[id]) return sendJson(res, 404, { error: 'no agent' });
       const body = await readBody(req);
       if (requested && requested!==state.project.id) return sendJson(res,409,{error:'프로젝트가 변경됐어요.'});
       if (['send','open'].includes(m[2]) && !available()) return sendJson(res,409,{error:'프로젝트 폴더가 없어요. 프로젝트를 변경해 주세요.'});
+      if(m[2]==='compact'){
+        if(!available()||runtime[id].busy)return sendJson(res,409,{error:'폴더와 작업 상태를 확인해 주세요.'});
+        const t={id:newTaskId(),agent:id,text:'대화 요약',compact:true,from:remote?'phone':'pc',status:'queued',createdAt:Date.now()};
+        pushTask(t);startNext(id);return sendJson(res,200,{ok:true});
+      }
       if (m[2] === 'send') {
         const text = String(body.text || '').trim();
         if (!text) return sendJson(res, 400, { error: 'empty' });
@@ -968,6 +816,20 @@ async function handle(req, res, remote) {
       }
     }
 
+    if((m=p.match(/^\/api\/tasks\/([a-z0-9]+)\/retry$/))&&req.method==='POST'){
+      await readBody(req);
+      const old=state.tasks.find(t=>t.id===m[1]);
+      const cp=state.checkpoints?.[m[1]];
+      if(!available()||!old?.retryable||!cp||requested!==state.project.id)
+        return sendJson(res,409,{error:'재개할 수 없는 작업입니다.'});
+      const task={id:newTaskId(),agent:'dotori',text:old.text,mode:old.mode,attachments:old.attachments,
+        retryOf:old.id,from:remote?'phone':'pc',status:'queued',createdAt:Date.now(),seen:false};
+      state.checkpoints[task.id]=cp;
+      delete state.checkpoints[old.id];
+      old.retryable=false;changedTask(old);
+      pushTask(task);startNext(task.agent);
+      return sendJson(res,200,{ok:true});
+    }
     // ---- 작업 보드 ----
     if (p === '/api/tasks/seen' && req.method === 'POST') {
       const body = await readBody(req);
@@ -1148,8 +1010,6 @@ server.listen(PORT, '127.0.0.1', () => {
   if (wantOpen) openWindow();
   if (settings.phone.enabled) startLan();
   for (const a of AGENTS) startNext(a.id);
-  const last = usage.claude && usage.claude.checkedAt || 0;
-  if (Date.now() - last > 20 * 60000) setTimeout(probeClaude, 3000);
 });
 
 process.on('uncaughtException', e => log('uncaught', String(e && e.stack || e)));

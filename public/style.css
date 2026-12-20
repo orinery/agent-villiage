@@ -904,3 +904,12 @@ body.remote .pc-only { display: none !important; }
   .card .cancel { display: grid; place-items: center; top: 4px; right: 4px; min-width: 44px; min-height: 44px; font-size: 12px; }
   .card:has(.cancel) { padding-right: 54px; }
 }
+
+.agent-model, .eff-controls { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; }
+.agent-model { flex:none; padding:4px 12px; font-size:12px; font-weight:700; background:var(--cream); border-bottom:1px solid var(--cream-3); }
+.agent-model select,.eff-controls select { color:var(--brown); font:inherit; background:#fffcf2; border:1px solid var(--brown-3); border-radius:5px; padding:5px 8px; }
+.eff-scroll { overflow:auto; }
+.eff-scroll table { width:100%; font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; border-collapse:collapse; }
+.eff-scroll th,.eff-scroll td { padding:6px; border-bottom:1px solid var(--cream-3); }
+.eff-scroll th:first-child { text-align:left; }
+@media(max-width:768px),(pointer:coarse) { .agent-model select,.eff-controls select,#economyBtn { min-height:44px; } }

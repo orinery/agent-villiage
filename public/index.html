@@ -27,6 +27,7 @@
       <button class="usage-chip" id="gptChip" data-kind="gpt" title="GPT 사용량">
         <span class="uc-label">GPT</span><span class="uc-bar"><i></i></span><span class="uc-val">—</span>
       </button>
+      <button class="tb-btn" id="economyBtn">균형 · 토큰</button>
       <button class="tb-btn" id="guideBtn">작업 가이드</button>
       <button class="tb-btn pc-only" id="pushBtn"><span class="led"></span>휴대폰 알림</button>
       <button class="tb-btn pc-only" id="phoneBtn"><span class="led"></span>휴대폰 접속</button>
@@ -78,6 +79,13 @@
         <span class="folder-path" id="folderPath" title=""></span>
         <button class="mini-btn pc-only" id="folderBtn" title="탐색기로 열기">열기</button>
         <button class="mini-btn hot pc-only" id="folderPickBtn" title="사무실 공통 프로젝트 변경">프로젝트 변경</button>
+      </div>
+      <div class="agent-model">
+        <label>모델 <select id="agentModel">
+          <option value="auto">자동</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option>
+          <option value="haiku">Haiku</option><option value="gpt">GPT</option>
+        </select></label>
+        <button class="mini-btn" id="compactBtn" title="이전 대화를 Haiku로 요약하고 최근 3쌍은 유지해요">대화 요약</button>
       </div>
       <div class="messages" id="messages"></div>
       <div class="queue" id="queueBox" hidden></div>
