@@ -8,6 +8,7 @@
     "start": "node server.js --open"
   },
   "dependencies": {
+    "playwright-core": "^1.61.1",
     "qrcode-generator": "^2.0.4"
   }
 }

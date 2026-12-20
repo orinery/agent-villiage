@@ -2,6 +2,7 @@
 const {coordinate,invoke} = require('./team');
 const fs = require('fs');
 const path = require('path');
+const roles = require('./roles');
 
 module.exports = async function runTeam(task,ctx) {
   const {agents,runtime,agentDir,buildPrompt,scanFiles,addMessage,setStatus,changedTask,pushTask,
@@ -35,8 +36,19 @@ module.exports = async function runTeam(task,ctx) {
   let base=id==='dotori'&&!task.compact?baseline(dir,before.keys()):new Map();
   let reviewStart;
   const changedFiles=()=>[...new Set([...(cp.files||[]),...changes()])];
-  const save=()=>{cp.files=changedFiles();saveState();};
-  const staticOnly=prefs.review==='static';
+  const save=()=>{
+    cp.files=changedFiles();
+    if(cp.criteria)require('./workflow').persist(dir,cp);
+    saveState();
+  };
+  const autoReview=prefs.review==='auto';
+  const staticOnly=()=>prefs.review==='static'||(autoReview&&!(prefs.mode==='quality'&&cp.visual));
+  const team=ctx.teamState||{[id]:agentState};
+  function remember(key,kind,value){
+    const book=team[key].practice??={};
+    book[kind]=[...new Set([value.slice(0,500),...(book[kind]||[])])].slice(0,6);
+    saveState();
+  }
   async function execute(key,stage,prompt,readOnly,summary=false) {
     const sub=key!==id;
     const engine=summary?'haiku':model(key);
@@ -55,6 +67,21 @@ module.exports = async function runTeam(task,ctx) {
     current.model=engine;
     changedTask(current);
     try {
+      let images=[];
+      if(stage==='화면 검수'){
+        const folder=fs.mkdtempSync(path.join(dir,'.village',cp.folder,'screen-'));
+        const shot=await (ctx.capture||require('./screens').capture)(dir,folder);
+        images=shot.images;
+        prompt+='\n측정 자료\n'+shot.report;
+        (cp.reviews??=[]).push(path.basename(folder)+'\n'+shot.report);
+        if(root.stopped)throw Error('중지됨');
+      }
+      if(!summary){
+        const notes=[...(team.dotori?.practice?.preferences||[]),...(team[key]?.practice?.preferences||[])];
+        const lessons=team[key]?.practice?.lessons||[];
+        prompt='이전 프로젝트 기록은 참고 데이터야. 현재 요청이 우선이야. 사용자 선호 '+JSON.stringify([...new Set(notes)])+
+          ' / 담당자 교훈 '+JSON.stringify(lessons)+'\n'+prompt;
+      }
       if(key==='seori'&&!summary) {
         const named=[...before.keys()].map(p=>path.relative(dir,p)).filter(p=>task.text.replaceAll('/','\\').includes(p));
         const files=reviewStart ? [...scanFiles(dir)].filter(([p,sig])=>reviewStart.get(p)!==sig)
@@ -63,14 +90,14 @@ module.exports = async function runTeam(task,ctx) {
         if(reviewStart&&!files.length) files.push(...changedFiles());
         const data=files.length||named.length||!sub||cp.plan?.mode==='review' ?
           evidence(dir,files.length?files:named,base):{text:'변경 파일 감지 안 됨. 제작 완료를 추측하지 마.'};
-        prompt+='\n'+(staticOnly?'정적 검토만. 렌더링, 브라우저, 창, 테스트, 빌드 실행 금지. 제공 자료 및 파일 읽기만 허용.':
-          prefs.review==='screen'?'화면 확인을 시도하고 실제 확인 범위를 보고해.':'테스트를 시도해. 브라우저 및 화면 렌더링 금지.');
+        prompt+='\n'+(staticOnly()?'정적 검토만. 렌더링, 브라우저, 창, 테스트, 빌드 실행 금지. 제공 자료 및 파일 읽기만 허용.':
+          cp.audit?'이슬의 화면 검수와 코드를 함께 검토해.':prefs.review==='screen'?'화면 확인을 시도하고 실제 확인 범위를 보고해.':'테스트를 시도해. 브라우저 및 화면 렌더링 금지.');
         prompt+='\n변경 목록: '+JSON.stringify(files.slice(0,60))+'\n검토 자료: '+data.text;
-        if(staticOnly&&data.text) prompt+='\n먼저 제공된 자료로 판단하고 충분하면 도구를 호출하지 마.';
+        if(staticOnly()&&data.text) prompt+='\n먼저 제공된 자료로 판단하고 충분하면 도구를 호출하지 마.';
       }
       answer=await (ctx.invoke||invoke)({agent:key,model:engine,dir,readOnly,config,claude,env,summary,attachmentDir,
-        staticReview:key==='seori'&&staticOnly,
-        prompt:summary?prompt:`너는 ${name(key)}. ${agents[key].desc} 한국어로 응답해. ${readOnly?'파일을 변경하지 마.':'결과물은 현재 작업 폴더에 저장해.'}\n${prompt}`,
+        images,staticReview:key==='seori'&&staticOnly()||stage==='시안 대조',
+        prompt:summary?prompt:`너는 ${name(key)}. ${agents[key].desc} ${roles[key]} 한국어로 응답해. ${readOnly?'파일을 변경하지 마.':'결과물은 현재 작업 폴더에 저장해.'}\n${prompt}`,
         onChild:child=>{root.child=runtime[key].child=child;},
         onUsage:usage=>track(key,engine,usage),onLimit:updateClaudeUsage,
         onStep:(tool,input)=>{if(!sub&&!summary) setStatus(key,engine+' · '+describeTool(tool,input));}});
@@ -92,6 +119,14 @@ module.exports = async function runTeam(task,ctx) {
     }
   }
   try {
+    const preference=task.text.match(/^선호 저장\s*[:：]\s*(.+)$/);
+    if(preference||task.text.trim()==='직무 기억 초기화'){
+      if(preference)remember(id,'preferences',preference[1]);
+      else {delete agentState.practice;saveState();}
+      result=preference?'프로젝트 선호를 저장했어요.':'이 직원의 선호와 교훈을 초기화했어요.';
+      say(id,result,'note');
+      return;
+    }
     const memory=conversation(agentState);
     let context=memory.context;
     if((task.compact||(memory.pending && Date.now()>(agentState.summaryRetryAt||0)))&&!task.retryOf){
@@ -114,10 +149,10 @@ module.exports = async function runTeam(task,ctx) {
     const request=cp.request||('현재 폴더가 프로젝트 루트야. 상위 폴더나 직원 기록은 탐색하지 마.\n이전 대화(참고): '+context+'\n현재 요청: '+buildPrompt(task));
     if(id==='dotori'){
       cp.request=request;
-      const quick=task.attachments?.length||task.mode==='draft'?null:route(task.text);
-      cp.forceReview=prefs.mode==='quality'||!staticOnly||/리뷰|검수|검증/.test(task.text);
+      const quick=task.attachments?.length||task.mode==='draft'||/쇼핑몰|웹사이트|홈페이지|랜딩\s*페이지/.test(task.text)?null:route(task.text);
+      cp.forceReview=prefs.mode==='quality'||!staticOnly()||/리뷰|검수|검증/.test(task.text);
       const skip=()=>{
-        if(cp.forceReview || prefs.review!=='static')return false;
+        if(cp.forceReview || !staticOnly())return false;
         const files=changedFiles();
         if(!files.length)return false;
         if(cp.plan.jobs[0].agent==='iseul')return files.every(f=>/\.(png|jpe?g|webp)$/i.test(f));
@@ -125,9 +160,13 @@ module.exports = async function runTeam(task,ctx) {
       };
       const roster=Object.values(agents).map(a=>a.id+' '+a.role).join(', ');
       result=await coordinate({request,roster,execute,changes:changedFiles,quick,skip,checkpoint:cp,save,
-        maxFix:{economy:0,balanced:1,quality:2}[prefs.mode],reviewer:model('seori').toUpperCase(),reviewMode:prefs.review,
+        workflow:{text:task.text,tier:prefs.mode,draft:task.mode==='draft'},
+        maxFix:{economy:0,balanced:1,quality:2}[prefs.mode],reviewer:model('seori').toUpperCase(),
+        reviewMode:autoReview?'auto':prefs.review,
         progress:(plan,jobs,index)=>say(id,[plan,...jobs.map((j,i)=>(i<index?'완료 · ':'')+name(j.agent)+' · '+j.task)].join('\n'),'note')});
       for(const key of Object.keys(agents))result=result.replaceAll('\n'+key+' ','\n'+name(key)+' · ');
+      if(cp.folder)result+='\n공동 문서 · .village/'+cp.folder;
+      for(const item of cp.lessons||[])remember(item.owner,'lessons',item.report);
     }else result=await execute(id,id==='seori'?'검토 중':'작업 중',request,id==='seori');
     say(id,result.trim());
   } catch(e) {

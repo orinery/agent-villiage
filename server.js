@@ -156,7 +156,7 @@ function startNext(id) {
   const checkpoint=checkpoints[t.id]??={};
   runTeam(t,{agents:AGENT_BY_ID,runtime,agentDir,buildPrompt,scanFiles,addMessage,setStatus,changedTask,pushTask,
     newTaskId,broadcast,fileUrl,kindOf,short,config,claude:CLAUDE,env:childEnv(),sendPhone,
-    prefs:structuredClone(usage.prefs),agentState:state.agents[id],checkpoint,saveState,track,updateClaudeUsage,
+    prefs:structuredClone(usage.prefs),agentState:state.agents[id],teamState:state.agents,checkpoint,saveState,track,updateClaudeUsage,
     describeTool,attachmentDir:t.attachments?.length?attachDir(id):null,
     clearCheckpoint:()=>{delete checkpoints[t.id];saveState();}})
     .catch(e=>{
@@ -253,7 +253,7 @@ const USAGE_FILE = path.join(DATA_DIR, 'usage.json');
 let usage = { claude: null };
 try { usage = { ...usage, ...JSON.parse(fs.readFileSync(USAGE_FILE, 'utf8')) }; } catch { /* 처음 */ }
 const efficiency=require('./efficiency');
-usage.prefs??={mode:'balanced',models:{},review:'static'};
+usage.prefs??={mode:'balanced',models:{},review:'auto'};
 usage.stats??={};
 function saveUsage(){
   fs.writeFileSync(USAGE_FILE,JSON.stringify(usage),'utf8');
@@ -420,7 +420,7 @@ function childEnv() {
 }
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp']);
-const SKIP_DIRS = new Set(['node_modules', '.git', '.venv', 'venv', '__pycache__', '.claude', '첨부']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '.venv', 'venv', '__pycache__', '.claude', '.village', '첨부']);
 
 function scanFiles(dir) {
   const out = new Map();
@@ -720,7 +720,7 @@ async function handle(req, res, remote) {
       const prefs=usage.prefs;
       if(typeof mode==='string'&&Object.hasOwn(efficiency.presets,mode)) prefs.mode=mode;
       else if(efficiency.ids.includes(agent)&&agent!=='iseul'&&efficiency.models.includes(model)) prefs.models[agent]=model;
-      else if(['static','test','screen'].includes(review))prefs.review=review;
+      else if(['auto','static','test','screen'].includes(review))prefs.review=review;
       else return sendJson(res,400,{error:'지원하지 않는 설정입니다.'});
       saveUsage();
       return sendJson(res,200,publicUsage());

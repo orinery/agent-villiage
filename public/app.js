@@ -747,10 +747,11 @@ function efficiencyPanel(){
   openModal('사용 모드와 토큰',`
     <div class="eff-controls">
       <label>자동 모델 <select id="officeMode">${options(modeLabels,prefs.mode)}</select></label>
-      <label>서리 검수 <select id="checkMode">${options({static:'파일만',test:'테스트 포함',screen:'화면 확인 요청'},prefs.review)}</select></label>
+      <label>팀 검수 <select id="checkMode">${options({auto:'모드에 맞게',static:'파일만',test:'테스트 포함',screen:'화면 확인'},prefs.review)}</select></label>
     </div>
     <p>절약은 자동 수정 0회, 균형은 1회, 고성능은 2회까지 진행해요. 직원별로 지정한 모델이 우선해요. 이슬은 GPT 고정이에요.</p>
-    <p>기본 검수는 변경된 파일을 읽고 판단해요. 테스트와 화면 확인은 실행 환경에 따라 제한될 수 있어요.</p>
+    <p>모드에 맞게 선택 시 고성능 웹 제작은 Edge로 화면 4종을 캡처해요. 그 외에는 파일을 검토해요. 도토리의 일반 제작은 필수 조건을 모두 충족하고 90점 이상이어야 통과해요.</p>
+    <p>채팅에 ‘선호 저장: 원하는 스타일’을 입력하면 이 프로젝트에서 기억해요. 도토리에게 저장하면 팀이 공유해요. ‘직무 기억 초기화’로 지울 수 있어요.</p>
     <h3>오늘 집계한 토큰 · ${sum.toLocaleString()}개</h3>
     <div class="eff-scroll"><table><thead><tr><th>직원</th><th>호출</th><th>입력</th><th>출력</th><th>미집계</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p>전체 프로젝트의 업무 호출 기준입니다. 캐시 입력 포함, 토큰 정보가 없는 ${unknown}회는 합계에서 제외했어요. 구독 한도와는 다를 수 있어요.</p>`);
