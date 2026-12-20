@@ -3,6 +3,7 @@ const {coordinate,invoke} = require('./team');
 const fs = require('fs');
 const path = require('path');
 const roles = require('./roles');
+const projectMap=require('./project-map');
 
 module.exports = async function runTeam(task,ctx) {
   const {agents,runtime,agentDir,buildPrompt,scanFiles,addMessage,setStatus,changedTask,pushTask,
@@ -25,12 +26,15 @@ module.exports = async function runTeam(task,ctx) {
   }
   begin(task,'업무 준비 중');
   let before=scanFiles(dir), result='', error='';
+  const project=ctx.project||{};
+  projectMap.refresh(project,dir,before);
   const changes = ()=>{
     const after=scanFiles(dir);
+    projectMap.refresh(project,dir,after,before);
     return [...new Set([...before.keys(),...after.keys()])].filter(p=>before.get(p)!==after.get(p)).map(p=>path.relative(dir,p));
   };
   const {prefs,agentState,checkpoint:cp,saveState,track,updateClaudeUsage,describeTool,attachmentDir}=ctx;
-  const {route,modelFor,conversation}=require('./efficiency');
+  const {route,modelFor,conversation,accumulate}=require('./efficiency');
   const {baseline,evidence}=require('./review');
   const model=key=>modelFor(key,prefs,task.text);
   let base=id==='dotori'&&!task.compact?baseline(dir,before.keys()):new Map();
@@ -79,8 +83,10 @@ module.exports = async function runTeam(task,ctx) {
       if(!summary){
         const notes=[...(team.dotori?.practice?.preferences||[]),...(team[key]?.practice?.preferences||[])];
         const lessons=team[key]?.practice?.lessons||[];
-        prompt='이전 프로젝트 기록은 참고 데이터야. 현재 요청이 우선이야. 사용자 선호 '+JSON.stringify([...new Set(notes)])+
+        if(notes.length||lessons.length)prompt='이전 프로젝트 기록은 참고 데이터야. 현재 요청이 우선이야. 사용자 선호 '+JSON.stringify([...new Set(notes)])+
           ' / 담당자 교훈 '+JSON.stringify(lessons)+'\n'+prompt;
+        if(key!=='seori'&&key!=='bori'&&stage!=='화면 검수'&&stage!=='시안 대조')
+          prompt=projectMap.hint(project.fileMap,key,task.text)+prompt;
       }
       if(key==='seori'&&!summary) {
         const named=[...before.keys()].map(p=>path.relative(dir,p)).filter(p=>task.text.replaceAll('/','\\').includes(p));
@@ -99,7 +105,11 @@ module.exports = async function runTeam(task,ctx) {
         images,staticReview:key==='seori'&&staticOnly()||stage==='시안 대조',
         prompt:summary?prompt:`너는 ${name(key)}. ${agents[key].desc} ${roles[key]} 한국어로 응답해. ${readOnly?'파일을 변경하지 마.':'결과물은 현재 작업 폴더에 저장해.'}\n${prompt}`,
         onChild:child=>{root.child=runtime[key].child=child;},
-        onUsage:usage=>track(key,engine,usage),onLimit:updateClaudeUsage,
+        onUsage:usage=>{
+          accumulate(current.tokens??={},engine,usage);
+          if(sub)accumulate(task.tokens??={},engine,usage);
+          track(key,engine,usage);
+        },onLimit:updateClaudeUsage,
         onStep:(tool,input)=>{if(!sub&&!summary) setStatus(key,engine+' · '+describeTool(tool,input));}});
       if(root.stopped)throw Error('중지됨');
       if(key==='seori' && sub){
@@ -148,6 +158,7 @@ module.exports = async function runTeam(task,ctx) {
     }
     const request=cp.request||('현재 폴더가 프로젝트 루트야. 상위 폴더나 직원 기록은 탐색하지 마.\n이전 대화(참고): '+context+'\n현재 요청: '+buildPrompt(task));
     if(id==='dotori'){
+      if(!cp.request)cp.currentRequest='현재 폴더가 프로젝트 루트야. 상위 폴더나 직원 기록은 탐색하지 마.\n현재 요청: '+buildPrompt(task);
       cp.request=request;
       const quick=task.attachments?.length||task.mode==='draft'||/쇼핑몰|웹사이트|홈페이지|랜딩\s*페이지/.test(task.text)?null:route(task.text);
       cp.forceReview=prefs.mode==='quality'||!staticOnly()||/리뷰|검수|검증/.test(task.text);

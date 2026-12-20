@@ -41,16 +41,28 @@ function conversation(agent) {
     summary:previous+'\n'+format(history).slice(-18000)
   };
 }
+function accumulate(row,model,usage) {
+  row.calls=(row.calls||0)+1;
+  row.unknown??=0;
+  row.input??=0;
+  row.output??=0;
+  row.model=model;
+  if(!Number.isFinite(usage?.input_tokens)||!Number.isFinite(usage?.output_tokens)){
+    row.unknown++;
+    return;
+  }
+  const gpt=model==='gpt';
+  const cacheRead=gpt?Math.min(usage.input_tokens,usage.cached_input_tokens||0):usage.cache_read_input_tokens||0;
+  const cacheWrite=gpt?0:usage.cache_creation_input_tokens||0;
+  const freshInput=usage.input_tokens-(gpt?cacheRead:0);
+  for(const [key,n] of Object.entries({freshInput,cacheRead,cacheWrite}))
+    row[key]=(row[key]||0)+n;
+  row.input+=freshInput+cacheRead+cacheWrite;
+  row.output+=usage.output_tokens;
+}
 function record(stats,id,model,usage) {
   const day=new Date().toDateString();
   if(stats.day!==day) Object.assign(stats,{day,agents:{}});
-  const row=stats.agents[id]??={calls:0,unknown:0,input:0,output:0};
-  row.calls++;
-  row.model=model;
-  if(!Number.isFinite(usage?.input_tokens)||!Number.isFinite(usage?.output_tokens)) row.unknown++;
-  else {
-    row.input+=usage.input_tokens+(usage.cache_creation_input_tokens||0)+(usage.cache_read_input_tokens||0);
-    row.output+=usage.output_tokens;
-  }
+  accumulate(stats.agents[id]??={},model,usage);
 }
-module.exports={ids,models,presets,route,modelFor,conversation,record};
+module.exports={ids,models,presets,route,modelFor,conversation,record,accumulate};

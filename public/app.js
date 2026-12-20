@@ -742,7 +742,9 @@ function efficiencyPanel(){
     const r=stats[a.id]||{};
     const tokens=(r.input||0)+(r.output||0);
     sum+=tokens;unknown+=r.unknown||0;
-    return `<tr><th>${esc(a.name)}</th><td>${r.calls||0}</td><td>${(r.input||0).toLocaleString()}</td><td>${(r.output||0).toLocaleString()}</td><td>${r.unknown||0}</td></tr>`;
+    const legacy=(r.input||0)-(r.freshInput||0)-(r.cacheWrite||0)-(r.cacheRead||0);
+    const cells=[r.calls,r.input,r.freshInput,r.cacheWrite,r.cacheRead,legacy,r.output,r.unknown];
+    return `<tr><th>${esc(a.name)}</th>${cells.map(n=>'<td>'+(n||0).toLocaleString()+'</td>').join('')}</tr>`;
   }).join('');
   openModal('사용 모드와 토큰',`
     <div class="eff-controls">
@@ -753,7 +755,8 @@ function efficiencyPanel(){
     <p>모드에 맞게 선택 시 고성능 웹 제작은 Edge로 화면 4종을 캡처해요. 그 외에는 파일을 검토해요. 도토리의 일반 제작은 필수 조건을 모두 충족하고 90점 이상이어야 통과해요.</p>
     <p>채팅에 ‘선호 저장: 원하는 스타일’을 입력하면 이 프로젝트에서 기억해요. 도토리에게 저장하면 팀이 공유해요. ‘직무 기억 초기화’로 지울 수 있어요.</p>
     <h3>오늘 집계한 토큰 · ${sum.toLocaleString()}개</h3>
-    <div class="eff-scroll"><table><thead><tr><th>직원</th><th>호출</th><th>입력</th><th>출력</th><th>미집계</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="eff-scroll"><table><thead><tr><th>직원</th><th>호출</th><th>입력 합계</th><th>신규</th><th>캐시 생성</th><th>캐시 읽기</th><th>미분류</th><th>출력</th><th>미집계</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p>입력 합계에는 신규, 캐시 생성·읽기, 업데이트 전 미분류 입력이 포함돼요.</p>
     <p>전체 프로젝트의 업무 호출 기준입니다. 캐시 입력 포함, 토큰 정보가 없는 ${unknown}회는 합계에서 제외했어요. 구독 한도와는 다를 수 있어요.</p>`);
   for(const [id,key] of [['officeMode','mode'],['checkMode','review']]){
     const select=$('#'+id);
@@ -1078,6 +1081,7 @@ function cardHtml(t, col, queuePos) {
   let time = '', extra = '';
   const meta = [`<span>부탁 <b>${esc(requester(t))}</b></span>`];
   if(t.model)meta.push('<span>'+esc(t.model)+'</span>');
+  if(t.tokens?.input||t.tokens?.output)meta.push('<span>'+(t.agent==='dotori'?'팀 합계 ':'')+(t.tokens.input+t.tokens.output).toLocaleString()+' 토큰'+(t.tokens.unknown?' 이상':'')+'</span>');
   if (t.parentId) meta.push('<span>도토리 배정</span>');
   if (t.mode === 'draft') meta.push('<span>시안 먼저</span>');
   if (t.attachments && t.attachments.length) meta.push(`<span>첨부 ${t.attachments.length}</span>`);

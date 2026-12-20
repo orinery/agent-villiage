@@ -50,7 +50,55 @@ test('캐시 입력 포함과 미집계 구분',()=>{
  const stats={};
  record(stats,'kongi','sonnet',{input_tokens:2,cache_read_input_tokens:8,output_tokens:3});
  record(stats,'kongi','sonnet');
- assert.deepEqual(stats.agents.kongi,{calls:2,unknown:1,input:10,output:3,model:'sonnet'});
+ assert.deepEqual(stats.agents.kongi,{calls:2,unknown:1,input:10,output:3,model:'sonnet',freshInput:2,cacheRead:8,cacheWrite:0});
+});
+test('기존 합계 보존, GPT 캐시 중복 제외, Claude 생성 분리',()=>{
+ const stats={day:new Date().toDateString(),agents:{kongi:{calls:1,input:100,unknown:0,output:4}}};
+ record(stats,'kongi','gpt',{input_tokens:40,cached_input_tokens:30,output_tokens:2});
+ record(stats,'kongi','sonnet',{input_tokens:5,cache_creation_input_tokens:8,cache_read_input_tokens:10,output_tokens:1});
+ assert.deepEqual(stats.agents.kongi,{calls:3,input:163,freshInput:15,cacheRead:40,cacheWrite:8,unknown:0,output:7,model:'sonnet'});
+});
+test('프로젝트 경로 기억은 변경 파일을 우선하고 삭제 파일과 숨김 경로를 제외',()=>{
+ const {refresh,hint}=require('./project-map');
+ const project={},dir=__dirname;
+ const snapshot=names=>new Map(names.map(n=>[path.join(dir,n),1]));
+ const before=snapshot(['server.js','.private/a.js','dist/main.js']);
+ const after=snapshot(['server.js','.private/a.js','dist/main.js','src/header.css']);
+ refresh(project,dir,after,before);
+ assert.deepEqual(project.fileMap.recent,['src/header.css']);
+ assert.match(hint(project.fileMap,'kongi',''),/\["src\/header.css"/);
+ assert.doesNotMatch(JSON.stringify(project),/private|dist|agent-villiage/);
+ refresh(project,dir,before);
+ assert.doesNotMatch(JSON.stringify(project),/header/);
+});
+test('공동 문서에서 담당별 발췌, 원문 경로와 검수 자료 유지',()=>{
+ const {handoff}=require('./workflow');
+ const long='a'.repeat(900)+'세부 명세'+'b'.repeat(900);
+ const cp={criteria:['필수 항목'],folder:'folder',notes:{DESIGN:long,RESEARCH:'자료'}};
+ const backend=handoff(cp,'bamsongi');
+ assert.match(backend,/필수 항목/);
+ assert.match(backend,/DESIGN.md/);
+ assert.doesNotMatch(backend,/세부 명세/);
+ for(const id of ['kongi','iseul','seori'])assert.ok(handoff(cp,id).includes(long));
+});
+test('담당자에게만 결정 요약을 전달하고 원문 필요 시 기존 요청 유지',async()=>{
+ for(const decisions of ['기존 색 유지',undefined]){
+   const currentRequest='현재 요청: 버튼 변경\n첨부: logo.svg';
+   const request='이전 대화 '+ '이력'.repeat(200)+currentRequest;
+   const prompts={};
+   await coordinate({request,checkpoint:{currentRequest},workflow:{text:'버튼 변경'},changes:()=>['a.css'],progress:()=>{},
+     execute:async(key,stage,prompt)=>{
+       prompts[key]=prompt;
+       if(key==='dotori')return JSON.stringify({mode:'build',plan:'단일 목표',decisions,criteria:['버튼'],jobs:[{agent:'kongi',task:'구현'}]});
+       if(key==='seori')return JSON.stringify({verdict:'PASS',report:'확인',scores:[30,20,5],checks:[{ok:true,evidence:'파일'},{ok:true,evidence:'내용'}]});
+       return '완료';
+     }});
+   assert.ok(prompts.seori.includes(request));
+   assert.ok(prompts.kongi.includes(currentRequest));
+   assert.equal(prompts.kongi.includes(request),!decisions);
+   if(decisions)assert.ok(prompts.kongi.includes(decisions));
+   assert.equal(prompts.kongi.split('단일 목표').length,2);
+ }
 });
 test('실패한 수정부터 재개하며 기획과 완료된 구현은 재호출하지 않음',async()=>{
  const calls=[],checkpoint={};
@@ -83,9 +131,10 @@ for(const mode of ['balanced','quality'])test(mode+' 실제 파일 변경 흐름
  await runTeam(task,{agents:map(id=>({id,name:id})),runtime:map(()=>({})),agentDir:()=>dir,buildPrompt:()=>task.text,
  scanFiles:()=>new Map([[file,fs.readFileSync(file,'utf8')]]),addMessage:(id,msg)=>{messages.push(msg);return {id:'a'};},
  setStatus:noop,changedTask:noop,pushTask:noop,newTaskId:()=>String(calls.length),broadcast:noop,fileUrl:()=>'',kindOf:()=>'file',
- short:s=>s,sendPhone:noop,prefs:{mode,models:{},review:'static'},agentState:{messages:[]},checkpoint:{},saveState:noop,clearCheckpoint:noop,
+ short:s=>s,sendPhone:noop,track:noop,prefs:{mode,models:{},review:'static'},agentState:{messages:[]},checkpoint:{},saveState:noop,clearCheckpoint:noop,
  invoke:async opts=>{
    calls.push(opts.model);
+   opts.onUsage({input_tokens:12,output_tokens:2});
    if(opts.agent==='kongi'){fs.writeFileSync(file,'.x{color:blue}');return '수정';}
    assert.ok(opts.staticReview&&opts.readOnly);
    assert.match(opts.prompt,/-\.x\{color:red\}/);
@@ -93,6 +142,7 @@ for(const mode of ['balanced','quality'])test(mode+' 실제 파일 변경 흐름
  }});
  assert.equal(task.status,'done',JSON.stringify(messages));
  assert.deepEqual(calls,mode==='balanced'?['sonnet']:['sonnet','gpt']);
+ assert.equal(task.tokens.input,12*calls.length);
 });
 test('수동 요약은 Haiku만 호출하고 다음 요청에 요약과 최근 3쌍을 전달',async()=>{
  const noop=()=>{},agentState={messages:Array.from({length:10},(_,i)=>({id:String(i+1),role:i%2?'assistant':'user',ts:i,text:'msg'+i}))};

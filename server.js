@@ -156,7 +156,7 @@ function startNext(id) {
   const checkpoint=checkpoints[t.id]??={};
   runTeam(t,{agents:AGENT_BY_ID,runtime,agentDir,buildPrompt,scanFiles,addMessage,setStatus,changedTask,pushTask,
     newTaskId,broadcast,fileUrl,kindOf,short,config,claude:CLAUDE,env:childEnv(),sendPhone,
-    prefs:structuredClone(usage.prefs),agentState:state.agents[id],teamState:state.agents,checkpoint,saveState,track,updateClaudeUsage,
+    prefs:structuredClone(usage.prefs),agentState:state.agents[id],teamState:state.agents,project:state.project,checkpoint,saveState,track,updateClaudeUsage,
     describeTool,attachmentDir:t.attachments?.length?attachDir(id):null,
     clearCheckpoint:()=>{delete checkpoints[t.id];saveState();}})
     .catch(e=>{
