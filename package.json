@@ -1,0 +1,13 @@
+{
+  "name": "forest-office",
+  "version": "1.1.0",
+  "private": true,
+  "description": "동물의 숲 컴퍼니 — 동물 직원들이 이 PC의 Claude Code로 일하는 로컬 앱",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js --open"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4"
+  }
+}

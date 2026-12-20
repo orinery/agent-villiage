@@ -1,0 +1,27 @@
+/* Optional: <span class="chat-avatar" data-animal="deer"><img src="deer-avatar.png" alt="사슴"></span> */
+.chat-avatar {
+  width: var(--avatar-size, 40px);
+  height: var(--avatar-size, 40px);
+  display: inline-block;
+  position: relative;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #fff2d7;
+  flex-shrink: 0;
+}
+.chat-avatar > img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--zoom, 116%);
+  height: auto;
+  max-width: none;
+  transform: translate(var(--x, -50%), var(--y, -50%));
+  display: block;
+  image-rendering: pixelated;
+}
+.chat-avatar[data-animal="deer"] { --zoom: 114.61%; --x: -48.76%; --y: -50.00%; }
+.chat-avatar[data-animal="fox"] { --zoom: 111.54%; --x: -49.44%; --y: -50.36%; }
+.chat-avatar[data-animal="rabbit"] { --zoom: 131.00%; --x: -49.92%; --y: -50.52%; }
+.chat-avatar[data-animal="bear"] { --zoom: 120.60%; --x: -49.40%; --y: -51.28%; }
+.chat-avatar[data-animal="hedgehog"] { --zoom: 113.60%; --x: -49.48%; --y: -50.92%; }

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#fff5de">
+<title>동물의 숲 컴퍼니</title>
+<link rel="icon" href="/assets/avatars/bear-avatar.png">
+<link rel="apple-touch-icon" href="/assets/avatars/bear-avatar.png">
+<link rel="stylesheet" href="/assets/avatars/avatar.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="tb-left">
+      <div class="brand">
+        <span class="chat-avatar brand-avatar" data-animal="bear"><img src="/assets/avatars/bear-avatar.png" alt=""></span>
+        <h1>동물의 숲 컴퍼니</h1>
+      </div>
+      <nav class="staff" id="staff" aria-label="직원"></nav>
+    </div>
+    <div class="tb-right">
+      <button class="usage-chip" id="claudeChip" data-kind="claude" title="Claude 사용량">
+        <span class="uc-label">Claude</span><span class="uc-bar"><i></i></span><span class="uc-val">—</span>
+      </button>
+      <button class="usage-chip" id="gptChip" data-kind="gpt" title="GPT 사용량">
+        <span class="uc-label">GPT</span><span class="uc-bar"><i></i></span><span class="uc-val">—</span>
+      </button>
+      <button class="tb-btn" id="guideBtn">작업 가이드</button>
+      <button class="tb-btn pc-only" id="pushBtn"><span class="led"></span>휴대폰 알림</button>
+      <button class="tb-btn pc-only" id="phoneBtn"><span class="led"></span>휴대폰 접속</button>
+      <div class="clock" id="clock" aria-live="off"><b id="clockTime">--:--</b><small id="clockDate"></small></div>
+      <button class="tb-btn ghost pc-only" id="quitBtn" title="서버를 끄고 창을 닫아요">끄기</button>
+    </div>
+  </header>
+
+  <div class="project-bar">
+    <span class="folder-ic" aria-hidden="true"></span><span class="pb-label">공통 프로젝트</span>
+    <strong id="projectName">불러오는 중…</strong><span id="projectPath"></span>
+    <button class="mini-btn hot pc-only" id="projectBtn">프로젝트 변경 ▾</button>
+  </div>
+  <main class="main">
+    <aside class="board" id="board" aria-label="오늘의 작업 보드">
+      <div class="board-head">
+        <div class="board-title"><h2>작업 보드</h2><small id="boardDate"></small></div>
+        <button class="icon-btn" id="boardBigBtn" title="보드를 화면 가득 크게 보기">크게 보기</button>
+        <button class="icon-btn fold" id="boardHideBtn" title="보드 숨기기">«</button>
+      </div>
+      <div class="board-cols" id="boardCols"></div>
+      <div class="board-resize" id="boardResize" title="끌어서 폭 조절" role="separator" aria-orientation="vertical"></div>
+    </aside>
+    <button class="board-rail" id="boardRail" title="작업 보드 펼치기" hidden>
+      <span class="rail-arrow">»</span><span class="rail-label">작업 보드</span><span class="rail-count" id="railCount"></span>
+    </button>
+    <section class="stage-wrap" id="stageWrap">
+      <div class="stage" id="stage">
+        <img class="forest" src="/assets/forest.webp" alt="" draggable="false">
+        <div id="agents"></div>
+      </div>
+      <div class="banner" id="banner" hidden></div>
+    </section>
+
+    <aside class="chat panel" id="chat" aria-hidden="true" aria-label="채팅">
+      <div class="chat-resize" id="chatResize" title="끌어서 폭 조절 (두 번 누르면 원래 폭)" role="separator" aria-orientation="vertical" tabindex="0"></div>
+      <div class="chat-head">
+        <span class="chat-avatar" id="chatAvatar" data-animal="bear"><img alt=""></span>
+        <div class="who">
+          <div class="who-name"><b id="chatName">이름</b><span class="role" id="chatRole"></span></div>
+          <div class="who-status" id="chatStatus"><i class="dot"></i><span>대기 중</span></div>
+        </div>
+        <button class="head-btn" id="maxBtn" title="창 최대화" aria-label="창 최대화"><span class="ic-max"></span></button>
+        <button class="head-btn" id="closeBtn" title="닫기 (Esc)" aria-label="닫기">✕</button>
+      </div>
+      <div class="folder-row">
+        <span class="folder-ic" aria-hidden="true"></span>
+        <span class="folder-label">작업 폴더</span>
+        <span class="folder-path" id="folderPath" title=""></span>
+        <button class="mini-btn pc-only" id="folderBtn" title="탐색기로 열기">열기</button>
+        <button class="mini-btn hot pc-only" id="folderPickBtn" title="사무실 공통 프로젝트 변경">프로젝트 변경</button>
+      </div>
+      <div class="messages" id="messages"></div>
+      <div class="queue" id="queueBox" hidden></div>
+      <form class="composer" id="composer">
+        <div class="attach-list" id="attachList" hidden></div>
+        <textarea id="input" rows="3" placeholder="일 시키기… (Enter 전송, Shift+Enter 줄바꿈)"></textarea>
+        <div class="composer-row">
+          <button class="pill-btn" id="attachBtn" type="button" title="파일 첨부 (끌어다 놓거나 붙여 넣어도 돼요)"><span class="clip" aria-hidden="true"></span>첨부</button>
+          <input type="file" id="fileInput" multiple hidden>
+          <div class="mode-seg" role="radiogroup" aria-label="작업 방식">
+            <button type="button" role="radio" data-mode="final" title="바로 완성본을 만들어요">바로 완성</button>
+            <button type="button" role="radio" data-mode="draft" title="시안 2~3개를 먼저 보여 주고 골라 달라고 해요">시안 먼저</button>
+          </div>
+          <span class="grow"></span>
+          <button class="pill-btn stop" id="stopBtn" type="button" hidden title="지금 하는 일 멈추기">중지</button>
+          <button class="pill-btn" id="clearBtn" type="button" title="대화를 지우고 새로 시작 (만든 파일은 남아요)">새 대화</button>
+          <button class="pill-btn send" id="sendBtn" type="submit">보내기</button>
+        </div>
+        <div class="drop-hint" id="dropHint">여기에 놓으면 첨부돼요</div>
+      </form>
+    </aside>
+  </main>
+
+  <div class="popover panel" id="popover" hidden></div>
+  <div class="modal" id="modal" hidden>
+    <div class="modal-win panel" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon-btn close" id="modalClose" title="닫기">✕</button></div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+  <div class="toasts" id="toasts"></div>
+  <div class="lightbox" id="lightbox" hidden><img alt=""></div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "port": 4747,
+  "claudePath": "",
+  "model": "",
+  "permissionMode": "acceptEdits",
+  "allowedTools": [
+    "Read",
+    "Write",
+    "Edit",
+    "MultiEdit",
+    "Glob",
+    "Grep",
+    "WebSearch",
+    "WebFetch",
+    "TodoWrite",
+    "Bash",
+    "PowerShell"
+  ]
+}
